@@ -1,0 +1,255 @@
+---
+title: "Mobile Phones"
+output: flexdashboard::flex_dashboard
+runtime: shiny
+---
+
+
+```{r setup, include=FALSE}
+library(flexdashboard)
+library(shiny)
+library(rmarkdown)
+library(knitr)
+library(Hmisc)
+library(DT)
+
+library(data.table)
+assignInNamespace("cedta.override", c(data.table:::cedta.override,"rmarkdown"), "data.table")
+
+
+opts_chunk$set(echo = FALSE, comment="", warning = FALSE, message = FALSE, tidy.opts=list(width.cutoff=55), tidy = TRUE)
+
+```
+
+```{r source_functions}
+source("constants.R")
+source("functions.R")
+```
+
+
+```{r constants}
+# Most constants have been placed in the file constants.R to unify the work across reporting and applications.
+
+# Additional constants that are unique to this reporting engine can be added here.
+max.digits <- 4
+model.digits <- 3
+```
+
+
+```{r functions}
+# Most functions have been placed in the file functions.R to unify the work across reporting and applications.
+
+# Additional functions that are unique to this reporting engine can be added here.
+
+# Input ids cannot contain spaces, so each subgroup variable gets a cleaned id.
+subgroup_input_id <- function(prefix, variable) {
+  paste0(prefix, "_", make.names(variable))
+}
+
+# One checkbox group per respondent variable, with every category selected by default.
+subgroup_inputs <- function(dat, prefix) {
+  fluidRow(lapply(respondent.variables, function(variable) {
+    choices <- category_choices(dat, variable)
+    column(width = 2, checkboxGroupInput(inputId = subgroup_input_id(prefix, variable), label = variable,
+                                         choices = choices, selected = choices))
+  }))
+}
+
+# The selected categories as a named list, after checking that each variable has at least one.
+subgroup_selections <- function(input, prefix) {
+  selections <- lapply(respondent.variables, function(variable) input[[subgroup_input_id(prefix, variable)]])
+  names(selections) <- respondent.variables
+  missing <- respondent.variables[sapply(selections, length) == 0]
+  validate(need(length(missing) == 0,
+                paste("Please select at least one category for:", paste(missing, collapse = ", "))))
+  selections
+}
+```
+
+```{r read_data}
+dat <- fread(input = data.file, verbose = F)
+dat <- add_groups(dat)
+
+products <- sort(unique(dat[[product.name]]))
+perceptions <- perception_names(dat)
+model.choices <- c(respondent.variables, perceptions, aggregated.engagement.name)
+```
+
+
+
+Introduction
+=====================================
+
+### Welcome
+
+This application lets AB2YZ's marketing and product managers explore the mobile phone survey on their own. The survey asked `r format(uniqueN(dat[[id.name]]), big.mark = ",")` respondents about `r length(products)` mobile phone products.
+
+**Pages**
+
+- **Q1 - Respondents:** who took the survey, by age group, gender, income group, region, or persona.
+- **Q2 - Segmented Outcomes:** rank the products by any state of engagement within any subgroup of respondents.
+- **Q3 - Brand Perceptions:** rank the brands by their Overall Average Perception within any subgroup.
+- **Q4 - Gaps in Outcomes:** find products where one state of engagement lags behind another.
+- **Q5 - Aggregated Engagement:** build a regression model of an outcome for one or more products.
+
+**How the outcomes are measured**
+
+The survey follows a funnel: **Awareness → Consideration → Consumption → Satisfaction / Advocacy**. A respondent is only asked about a stage if they reached the previous one (for example, only people who used a product rate their satisfaction). Each rate is the percentage of "yes" answers **among those who were asked**. Satisfaction is shown as its average as a percentage of the maximum score.
+
+**Brand perceptions** are 0-10 ratings of 12 traits. The four negative traits (Boring, Bulky, Fragile, Expensive) are inverted as 10 minus the average, so a higher Overall Average Perception is always better.
+
+**Subgroups.** On Q2 and Q3, check the categories you want to include. At least one category must be selected for every variable. Small subgroups give less reliable results, so treat rankings based on only a few respondents with caution.
+
+
+Q1: Respondents
+===================================
+
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q1_input}
+inputPanel(
+  selectInput(inputId = "q1_variable", label = "Respondent variable:", choices = respondent.variables, selected = respondent.variables[1]),
+  checkboxInput(inputId = "q1_show_values", label = "Display percentages", value = TRUE)
+)
+```
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q1_output}
+renderPlot({
+  res <- respondent_distribution(dat, input$q1_variable)
+  is.ordered.variable <- input$q1_variable %in% c(age.group.name, income.group.name)
+  plot_bars(res, category.name, percentage.name, title = sprintf("Respondents by %s", input$q1_variable),
+            y.label = "Percentage of Respondents", show.values = input$q1_show_values,
+            sort = !is.ordered.variable)
+})
+```
+
+Q2: Segmented Outcomes
+=====================================
+
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q2_input}
+fluidPage(
+  fluidRow(
+    column(width = 3, selectInput(inputId = "q2_state", label = "State of engagement:", choices = states.of.engagement, selected = awareness.name)),
+    column(width = 3, sliderInput(inputId = "q2_k", label = "Number of products:", min = 1, max = length(products), value = default.top.k, step = 1)),
+    column(width = 3, checkboxInput(inputId = "q2_show_values", label = "Display percentages", value = TRUE))
+  ),
+  subgroup_inputs(dat, "q2")
+)
+```
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q2_output}
+renderPlot({
+  res <- top_products(dat, input$q2_state, input$q2_k, subgroup_selections(input, "q2"))
+  validate(need(nrow(res) > 0, "No respondents in this subgroup were asked about this state of engagement."))
+  plot_bars(res, product.name, rate.name, title = sprintf("Top %d Products by %s", nrow(res), input$q2_state),
+            y.label = sprintf("%s Rate (%%)", input$q2_state), show.values = input$q2_show_values)
+})
+```
+
+
+Q3: Brand Perceptions
+=====================================
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q3_input}
+fluidPage(
+  fluidRow(
+    column(width = 3, sliderInput(inputId = "q3_k", label = "Number of brands:", min = 1, max = length(products), value = default.top.k, step = 1)),
+    column(width = 3, checkboxInput(inputId = "q3_show_values", label = "Display scores", value = TRUE))
+  ),
+  subgroup_inputs(dat, "q3")
+)
+```
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q3_output}
+renderPlot({
+  res <- overall_perception(dat, input$q3_k, subgroup_selections(input, "q3"))
+  validate(need(nrow(res) > 0, "No respondents in this subgroup rated any brand."))
+  plot_bars(res, product.name, overall.perception.name, title = sprintf("Top %d Brands by Overall Average Perception", nrow(res)),
+            y.label = "Overall Average Perception (0-10)", digits = 2, show.values = input$q3_show_values, suffix = "")
+})
+```
+
+Q4: Gaps in Outcomes
+=====================================
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q4_input}
+inputPanel(
+  selectInput(inputId = "q4_first", label = "First outcome:", choices = states.of.engagement, selected = consumption.name),
+  selectInput(inputId = "q4_second", label = "Second outcome:", choices = states.of.engagement, selected = awareness.name),
+  sliderInput(inputId = "q4_k", label = "Number of top products:", min = 1, max = length(products), value = default.top.k, step = 1),
+  checkboxInput(inputId = "q4_show_values", label = "Display percentages", value = TRUE),
+  sliderInput(inputId = "q4_digits", label = "Digits:", min = 0, max = max.digits, value = default.digits, step = 1)
+)
+```
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q4_output}
+renderPlot({
+  validate(need(input$q4_first != input$q4_second, "Please select two different outcomes."))
+  res <- outcome_gaps(dat, input$q4_first, input$q4_second, input$q4_k)
+  plot_bars(res, product.name, difference.name,
+            title = sprintf("Difference = %s - %s", input$q4_first, input$q4_second),
+            y.label = "Difference (percentage points)", digits = input$q4_digits,
+            show.values = input$q4_show_values)
+})
+```
+
+Q5: Aggregated Engagement
+=====================================
+
+Row {data-height=500}
+-------------------------------------
+
+
+```{r q5_input}
+fluidPage(
+  fluidRow(
+    column(width = 3, selectInput(inputId = "q5_products", label = "Products:", choices = products, selected = focus.product, multiple = TRUE)),
+    column(width = 3, selectInput(inputId = "q5_state", label = "State of engagement (outcome):", choices = states.of.engagement, selected = awareness.name)),
+    column(width = 6, selectInput(inputId = "q5_inputs", label = "Variables in the model:", choices = model.choices,
+                                  selected = c(respondent.variables, aggregated.engagement.name), multiple = TRUE))
+  ),
+  helpText("Satisfaction is modeled with a linear regression (coefficients); every other outcome uses a logistic regression (odds ratios).",
+           "Aggregated.Engagement is each respondent's average of the outcome across the products not selected.",
+           "Brand perceptions are only recorded for respondents aware of the product, so adding them limits the model to those respondents.")
+)
+```
+
+Row {data-height=500}
+-------------------------------------
+
+```{r q5_output}
+renderDataTable({
+  validate(need(length(input$q5_products) > 0, "Please select at least one product."),
+           need(length(input$q5_products) < length(products), "Please leave at least one product unselected to compute the Aggregated Engagement."),
+           need(length(input$q5_inputs) > 0, "Please select at least one variable for the model."))
+  fit <- fit_engagement_model(dat, input$q5_state, input$q5_products, input$q5_inputs)
+  res <- format_p_values(round_numerics(fit$table, model.digits), model.digits)
+  datatable(res, rownames = FALSE, fillContainer = FALSE, options = list(pageLength = 25, dom = "tip"),
+            caption = sprintf("%s regression of %s on %s respondents",
+                              ifelse(fit$logistic, "Logistic", "Linear"), input$q5_state, format(fit$n, big.mark = ",")))
+})
+```

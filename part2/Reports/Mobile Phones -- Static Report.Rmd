@@ -1,0 +1,189 @@
+---
+title: "AB2YZ Mobile Phone Survey: Static Report"
+author: "Fan Yang, Qingchuan Lu"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, comment="", warning = FALSE, message = FALSE, tidy.opts=list(width.cutoff=55), tidy = TRUE, fig.width = 8, fig.height = 4.5)
+```
+
+```{r source}
+source("constants.R")
+source("functions.R")
+```
+
+```{r constants}
+model.digits <- 3
+```
+
+```{r functions}
+show_table <- function(x, digits = default.digits) {
+  knitr::kable(round_numerics(x, digits), format = "html", table.attr = "class='table table-condensed'", align = "l")
+}
+
+show_model <- function(fit, digits = model.digits) {
+  show_table(format_p_values(round_numerics(fit$table, digits)), digits)
+}
+```
+
+```{r read_data}
+dat <- read_survey(data.file)
+northeast <- setNames(list(focus.region), region.name)
+high.income.females <- setNames(list(focus.gender, income_groups_from(focus.min.income)), c(gender.name, income.group.name))
+model.inputs <- c(respondent.variables, aggregated.engagement.name)
+n.respondents <- uniqueN(dat[[id.name]])
+n.products <- uniqueN(dat[[product.name]])
+```
+
+This report answers the questions posed by AB2YZ's marketing and product teams about the mobile phone survey of `r format(n.respondents, big.mark = ",")` respondents, each of whom was asked about `r n.products` products.
+
+**How to read the engagement rates.** The survey follows a funnel: a respondent is only asked about Consideration if they are aware of the product, about Consumption if they considered it, and about Satisfaction and Advocacy if they used it. Each rate is therefore measured **among the respondents who were asked**. For example, a Consumption rate of 50% means half of the people who considered the product went on to use it. Satisfaction is reported as its average as a percentage of the maximum score.
+
+
+# Calculations {.tabset}
+
+
+### Q1: Respondent Variables {.tabset}
+
+Each respondent appears once per product in the data, so these percentages count every respondent once.
+
+#### Age Group
+
+```{r q1_age.group}
+q1.age <- respondent_distribution(dat, age.group.name)
+plot_bars(q1.age, category.name, percentage.name, title = "Respondents by Age Group", sort = FALSE)
+show_table(q1.age)
+```
+
+#### Gender
+
+```{r q1_gender}
+q1.gender <- respondent_distribution(dat, gender.name)
+plot_bars(q1.gender, category.name, percentage.name, title = "Respondents by Gender")
+show_table(q1.gender)
+```
+
+#### Income Group
+
+```{r q1_income.group}
+q1.income <- respondent_distribution(dat, income.group.name)
+plot_bars(q1.income, category.name, percentage.name, title = "Respondents by Income Group", sort = FALSE)
+show_table(q1.income)
+```
+
+#### Region
+
+```{r region}
+q1.region <- respondent_distribution(dat, region.name)
+plot_bars(q1.region, category.name, percentage.name, title = "Respondents by Region")
+show_table(q1.region)
+```
+
+#### Persona
+
+```{r persona}
+q1.persona <- respondent_distribution(dat, persona.name)
+plot_bars(q1.persona, category.name, percentage.name, title = "Respondents by Persona") +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+show_table(q1.persona)
+```
+
+
+### Q2:  Segmented Outcomes {.tabset}
+
+#### Part A
+
+What are the top 5 products by Awareness rates in the Northeast?
+
+```{r q2_a}
+q2.a <- top_products(dat, awareness.name, default.top.k, northeast)
+plot_bars(q2.a, product.name, rate.name, title = sprintf("Top %d Products by Awareness: %s", default.top.k, focus.region), y.label = "Awareness Rate (%)", digits = 2)
+show_table(q2.a, 2)
+```
+
+`r q2.a[1, Product]` and `r q2.a[2, Product]` are effectively tied: their rates differ by `r round(q2.a[1, Rate] - q2.a[2, Rate], 2)` percentage points, about `r round((q2.a[1, Rate] - q2.a[2, Rate]) / 100 * q2.a[1, Asked])` respondent out of `r format(q2.a[1, Asked], big.mark = ",")`.
+
+#### Part B
+
+What are the top 5 products by advocacy rates among female respondents who earn at least $100,000?
+
+```{r q2_b}
+q2.b <- top_products(dat, advocacy.name, default.top.k, high.income.females)
+plot_bars(q2.b, product.name, rate.name, title = sprintf("Top %d Products by Advocacy: %s Respondents Earning $%sK+", default.top.k, focus.gender, focus.min.income / 1000), y.label = "Advocacy Rate (%)")
+show_table(q2.b)
+```
+
+Advocacy is measured among the respondents in this group who used the product (the "Asked" column). Rates based on a small number of users, such as `r q2.b[which.min(Asked), Product]`'s (`r q2.b[, min(Asked)]` users), are less certain than `r q2.b[which.max(Asked), Product]`'s (`r q2.b[, max(Asked)]` users).
+
+
+### Q3:  Overall Brand Perceptions {.tabset}
+
+What are the top 5 brands by the overall average perception?
+
+The `r length(negative.perceptions)` negative traits (`r paste(gsub("BP_|_0_10", "", negative.perceptions), collapse = ", ")`) are inverted as `r bp.max` minus their average so that a higher score is always better. The Overall Average Perception is the mean of all `r length(perception_names(dat))` trait averages, on a 0-`r bp.max` scale.
+
+```{r q3}
+q3 <- overall_perception(dat, default.top.k)
+plot_bars(q3, product.name, overall.perception.name, title = sprintf("Top %d Brands by Overall Average Perception", default.top.k), y.label = "Overall Average Perception (0-10)", digits = 2, suffix = "")
+show_table(q3, 2)
+```
+
+
+### Q4: Gaps in Outcomes {.tabset}
+
+
+#### Part A
+
+Which 5 products have the largest gap between the rate of consumption and the rate of awareness?  This would correspond to a formula of Difference = 100 * (Average Consumption - Average Awareness).  (Please use this exact formula.  Do not use the absolute value.  Focus only on the highest positive gaps.)  Display a bar graph showing the 5 largest differences in decreasing sorted order.
+
+```{r q4_a}
+q4.a <- outcome_gaps(dat, consumption.name, awareness.name, default.top.k)
+plot_bars(q4.a, product.name, difference.name, title = "Consumption Rate minus Awareness Rate", y.label = "Difference (percentage points)")
+show_table(q4.a)
+```
+
+A large positive gap means that people who know the product tend to buy it, but few people know it. These products, led by `r q4.a[1, Product]`, are the strongest candidates for more advertising.
+
+#### Part B
+
+Which 5 products have the largest gap between the rate of awareness and the average satisfaction?  This would correspond to a formula of Difference = 100 * (Average Awareness - Average Satisfaction).  (Please use this exact formula.  Do not use the absolute value.  Focus only on the highest positive gaps.)  Display a bar graph showing the 5 largest differences in decreasing sorted order.
+
+```{r q4_b}
+q4.b <- outcome_gaps(dat, awareness.name, satisfaction.name, default.top.k)
+plot_bars(q4.b, product.name, difference.name, title = "Awareness Rate minus Average Satisfaction", y.label = "Difference (percentage points)")
+show_table(q4.b)
+```
+
+A large positive gap means a product is widely known but its users are not satisfied. `r q4.b[1, Product]` stands out: `r round(q4.b[1, Awareness], 1)`% of respondents know it, yet its users' average satisfaction is only `r round(q4.b[1, Satisfaction], 1)`%. Product improvements may matter more here than marketing.
+
+
+### Q5: Aggregated Engagement {.tabset}
+
+The **Aggregated Engagement** of a respondent is their average outcome across the other `r n.products - 1` products (missing values removed; zero if none were measured). It captures a person's general tendency, so its effect shows how much an outcome depends on the respondent rather than on the product.
+
+#### Part A
+
+How much impact does respondent's overall trends in awareness have for that person's awareness with Buzzdial phones?
+
+```{r q5_a}
+q5.a <- fit_engagement_model(dat, awareness.name, focus.product, model.inputs)
+show_model(q5.a)
+q5.a.or <- q5.a$table[Variable == aggregated.engagement.name, `Odds Ratio`]
+```
+
+Logistic regression on `r format(q5.a$n, big.mark = ",")` respondents. Odds ratios above 1 raise the odds of being aware of Buzzdial; below 1 lower them. The odds ratio for Aggregated Engagement is `r round(q5.a.or, 3)`: respondents who know many other phones are actually **less** likely to know Buzzdial, so Buzzdial's audience differs from the people who follow the phone market closely. Age and region also matter: awareness falls with age and is highest in the West.
+
+#### Part B
+
+How much impact does respondent's overall trends in satisfaction have for that person's satisfaction with Buzzdial phones?
+
+```{r q5_b}
+q5.b <- fit_engagement_model(dat, satisfaction.name, focus.product, model.inputs)
+show_model(q5.b)
+q5.b.coef <- q5.b$table[Variable == aggregated.engagement.name, Coefficient]
+```
+
+Linear regression on the `r q5.b$n` respondents who used Buzzdial and rated their satisfaction (0-1 scale). The coefficient for Aggregated Engagement is `r round(q5.b.coef, 3)` and is not statistically significant: how satisfied a person is with other phones tells us almost nothing about their satisfaction with Buzzdial. Satisfaction with Buzzdial depends more on the product experience and on persona than on the respondent's general tendencies.
