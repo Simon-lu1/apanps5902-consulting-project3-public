@@ -67,4 +67,4 @@ The 5 files in `part3/`: the static report `.Rmd`, the static report technical v
 
 - **Parts 1-3:** [Fan Yang](https://github.com/yang200347) and [Qingchuan Lu](https://github.com/Simon-lu1) (joint team work)
 - **Part 4:** [Qingchuan Lu](https://github.com/Simon-lu1)
-- **Part 5:** [Fan Yang](https://github.com/yang200347) and [Qingchuan Lu](https://github.com/Simon-lu1)
+- **Part 5:** written by [Qingchuan Lu](https://github.com/Simon-lu1), submitted as a team with [Fan Yang](https://github.com/yang200347)
